@@ -104,10 +104,8 @@ export function Web3Provider({
     ? cookieToInitialState(wagmiAdapter.wagmiConfig as Config, cookies)
     : undefined
 
-  if (!mounted) {
-    return <div suppressHydrationWarning>{children}</div>
-  }
-
+  // O WagmiProvider precisa existir já no primeiro render, inclusive no servidor:
+  // páginas como o checkout usam hooks do wagmi e quebram sem ele
   return (
     <WagmiProvider config={wagmiAdapter.wagmiConfig as Config} initialState={initialState}>
       <QueryClientProvider client={queryClient}>

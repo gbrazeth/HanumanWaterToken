@@ -3,7 +3,7 @@ import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { locales } from '@/i18n';
 import type { Metadata } from 'next';
-import { Web3ProviderDynamic } from '@/components/web3/web3-provider-dynamic';
+import { Web3Provider } from '@/components/web3/web3-provider';
 import { StructuredData } from '@/components/seo/structured-data';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ConsoleCleaner } from '@/components/console-cleaner';
@@ -166,11 +166,11 @@ export default async function LocaleLayout({
       <body suppressHydrationWarning>
         <ConsoleCleaner />
         <ErrorBoundary>
-          <Web3ProviderDynamic>
+          <Web3Provider>
             <NextIntlClientProvider messages={messages}>
               {children}
             </NextIntlClientProvider>
-          </Web3ProviderDynamic>
+          </Web3Provider>
         </ErrorBoundary>
       </body>
     </html>
