@@ -1,19 +1,20 @@
+import { randomInt } from "crypto"
 import { NextResponse } from "next/server"
 import { Resend } from "resend"
 import { logger } from "@/lib/logger"
 import { isValidEmail, checkRateLimit } from "@/lib/validators"
-
-/**
- * Temporary storage for verification codes
- * TODO: Replace with Redis or database in production
- */
-const verificationCodes: Record<string, { code: string; expires: number }> = {}
+import { verificationCodes } from "@/lib/verification-codes"
 
 export async function POST(request: Request) {
   try {
     const apiKey = process.env.RESEND_API_KEY
 
     if (!apiKey) {
+      // O modo de desenvolvimento devolve o código na resposta, nunca pode rodar em produção
+      if (process.env.NODE_ENV !== 'development') {
+        logger.error("RESEND_API_KEY not configured")
+        return NextResponse.json({ error: "Email service unavailable" }, { status: 503 })
+      }
       logger.warn("RESEND_API_KEY not configured, using development mode")
       return handleDevMode(request)
     }
@@ -54,13 +55,13 @@ export async function POST(request: Request) {
     }
 
     // Gerar um código de 6 dígitos
-    const verificationCode = Math.floor(100000 + Math.random() * 900000).toString()
+    const verificationCode = randomInt(100000, 1000000).toString()
 
     // Armazenar o código com expiração de 10 minutos
-    verificationCodes[email] = {
+    verificationCodes.set(email, {
       code: verificationCode,
       expires: Date.now() + 10 * 60 * 1000,
-    }
+    })
 
     try {
       logger.info("Sending verification email", { 
@@ -115,12 +116,7 @@ export async function POST(request: Request) {
 
       if (error) {
         logger.error("Failed to send email via Resend", error)
-        // Fallback to development mode on email error
-        return NextResponse.json({
-          success: true,
-          message: "Fallback mode: Using development verification",
-          devCode: process.env.NODE_ENV === 'development' ? verificationCode : undefined,
-        })
+        return emailFailureResponse(verificationCode)
       }
 
       logger.info("Verification email sent successfully")
@@ -128,12 +124,7 @@ export async function POST(request: Request) {
     } catch (emailError) {
       logger.error("Email sending error", emailError)
 
-      // Fallback para modo de desenvolvimento se houver erro no envio
-      return NextResponse.json({
-        success: true,
-        message: "Modo de fallback: Erro ao enviar email real, usando modo de desenvolvimento",
-        devCode: verificationCode,
-      })
+      return emailFailureResponse(verificationCode)
     }
   } catch (error) {
     logger.error("Server error in verification code endpoint", error)
@@ -146,6 +137,18 @@ export async function POST(request: Request) {
   }
 }
 
+// Resposta para falha no envio: o código só é devolvido em desenvolvimento
+function emailFailureResponse(verificationCode: string) {
+  if (process.env.NODE_ENV === 'development') {
+    return NextResponse.json({
+      success: true,
+      message: "Fallback mode: Using development verification",
+      devCode: verificationCode,
+    })
+  }
+  return NextResponse.json({ error: "Failed to send verification email" }, { status: 502 })
+}
+
 // Função para lidar com o modo de desenvolvimento
 async function handleDevMode(request: Request) {
   try {
@@ -156,13 +159,13 @@ async function handleDevMode(request: Request) {
     }
 
     // Gerar um código de 6 dígitos
-    const verificationCode = Math.floor(100000 + Math.random() * 900000).toString()
+    const verificationCode = randomInt(100000, 1000000).toString()
 
     // Armazenar o código com expiração de 10 minutos
-    verificationCodes[email] = {
+    verificationCodes.set(email, {
       code: verificationCode,
       expires: Date.now() + 10 * 60 * 1000,
-    }
+    })
 
     logger.debug("Development mode: verification code generated", { email })
 
