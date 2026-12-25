@@ -1,27 +1,23 @@
 import { NextResponse } from "next/server"
-
-// Acesso ao mesmo armazenamento de códigos
-// Em produção, use um banco de dados ou Redis
-const verificationCodes: Record<string, { code: string; expires: number }> = {}
+import { logger } from "@/lib/logger"
+import { checkRateLimit } from "@/lib/validators"
+import { verificationCodes } from "@/lib/verification-codes"
 
 export async function POST(request: Request) {
   try {
     const { email, code } = await request.json()
 
-    if (!email || !code) {
+    if (typeof email !== "string" || typeof code !== "string" || !email || !code) {
       return NextResponse.json({ error: "Email e código são obrigatórios" }, { status: 400 })
     }
 
-    // Para desenvolvimento, aceitar qualquer código de 6 dígitos
-    if (code.length === 6 && /^\d+$/.test(code)) {
-      // Simular verificação bem-sucedida
-      return NextResponse.json({
-        success: true,
-        message: "Verificação bem-sucedida (modo de desenvolvimento)!",
-      })
+    // Limitar tentativas para impedir adivinhação do código (mesma duração do código)
+    const rateLimit = checkRateLimit(`verify:${email}`, 5, 10 * 60 * 1000)
+    if (!rateLimit.allowed) {
+      return NextResponse.json({ error: "Muitas tentativas. Tente novamente mais tarde." }, { status: 429 })
     }
 
-    const storedData = verificationCodes[email]
+    const storedData = verificationCodes.get(email)
 
     // Verificar se o código existe e não expirou
     if (!storedData) {
@@ -33,7 +29,7 @@ export async function POST(request: Request) {
 
     if (Date.now() > storedData.expires) {
       // Remover código expirado
-      delete verificationCodes[email]
+      verificationCodes.delete(email)
       return NextResponse.json({ error: "Código expirado. Solicite um novo código." }, { status: 400 })
     }
 
@@ -42,18 +38,14 @@ export async function POST(request: Request) {
     }
 
     // Código válido, remover após uso
-    delete verificationCodes[email]
+    verificationCodes.delete(email)
 
     return NextResponse.json({
       success: true,
       message: "Verificação bem-sucedida!",
     })
   } catch (error) {
-    console.error("Erro no servidor:", error)
-    return NextResponse.json(
-      { error: `Erro interno do servidor: ${error instanceof Error ? error.message : "Erro desconhecido"}` },
-      { status: 500 },
-    )
+    logger.error("Error in verify code endpoint", error)
+    return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }
-
